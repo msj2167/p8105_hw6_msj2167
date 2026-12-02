@@ -122,4 +122,98 @@ The distribution of the 5000 bootstrap R-squared estimates has a peak around 0.9
 The distribution of the 5000 bootstrap B1/B2 estimates has a very sharp peak around −500. It has long left and right tails, and most estimates are negative. B2 is very close to zero, so small changes in B2 lead to large changes in the ratio. The plot shows the middle 98% of estimates. The 95% CI is (−5616.4, 4586.9).
 
 
+# Problem 3
 
+I am going to use a hypothesis-based model with maternal smoking (average cigarettes per day) as the main exposure, adjusting for gestational age, mother's race, mother's age, pre-pregnancy BMI, weight gain, and baby's sex.
+
+```{r}
+library(modelr)
+set.seed(1)
+```
+
+```{r, message = F}
+birthweight_df =
+  read_csv("birthweight.csv") |>
+  mutate(
+    babysex = factor(babysex, levels = c(1, 2), labels = c("male", "female")),
+    frace = factor(frace, levels = c(1, 2, 3, 4, 8, 9),
+                   labels = c("white", "black", "asian", "puerto_rican", "other", "unknown")),
+    mrace = factor(mrace, levels = c(1, 2, 3, 4, 8),
+                   labels = c("white", "black", "asian", "puerto_rican", "other")),
+    malform = factor(malform, levels = c(0, 1), labels = c("absent", "present"))
+  )
+
+sum(is.na(birthweight_df))
+```
+
+No missing data 
+
+Model 
+
+```{r}
+fit_null = lm(bwt ~ smoken, data = birthweight_df)
+
+fit_alt = lm(bwt ~ smoken + gaweeks + mrace + momage + ppbmi + wtgain + babysex,
+                 data = birthweight_df)
+
+anova(fit_null, fit_alt) |>
+  broom::tidy()
+
+fit_alt |>
+  broom::tidy() |>
+  knitr::kable(digits = 3)
+```
+
+Holding all other variables constant, each additional cigarette smoked per day during pregnancy is associated with an 11.5g decrease in birthweight (p < 0.001).
+
+Adding these covariates significantly improved the model fit compared to smoking alone (p<0.001). 
+
+Residuals 
+
+```{r}
+birthweight_df |>
+  modelr::add_predictions(fit_alt) |>
+  modelr::add_residuals(fit_alt) |>
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point(alpha = .3) +
+  labs(
+    title = "Residuals vs. fitted values for smoking model",
+    x = "Fitted values",
+    y = "Residuals"
+  )
+```
+The residuals are centered around 0 with no clear pattern across the fitted values. A few points with low fitted values have large residuals. 
+
+Cross Validation 
+
+```{r}
+cv_df =
+  crossv_mc(birthweight_df, 100) |>
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble))
+
+cv_df =
+  cv_df |>
+  mutate(
+    smoking_mod = map(train, \(df) lm(bwt ~ smoken + gaweeks + mrace + momage + ppbmi + wtgain + babysex, data = df)),
+    main_mod = map(train, \(df) lm(bwt ~ blength + gaweeks, data = df)),
+    interaction_mod = map(train, \(df) lm(bwt ~ bhead * blength * babysex, data = df))) |>
+  mutate(
+    rmse_smoking = map2_dbl(smoking_mod, test, \(mod, df) rmse(model = mod, data = df)),
+    rmse_main = map2_dbl(main_mod, test, \(mod, df) rmse(model = mod, data = df)),
+    rmse_interaction = map2_dbl(interaction_mod, test, \(mod, df) rmse(model = mod, data = df)))
+
+cv_df |>
+  select(starts_with("rmse")) |>
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    values_to = "rmse",
+    names_prefix = "rmse_") |>
+  mutate(model = fct_inorder(model)) |>
+  ggplot(aes(x = model, y = rmse)) +
+  geom_violin() +
+  labs(title = "Cross-validated RMSE by model")
+```
+The interaction model (head circumference, length, sex, and all interactions) has the lowest cross-validated prediction error, with an RMSE of about 290. This is followed by the main effects model, with an RMSE of about 330, and the smoking model, with an RMSE of about 430. The models that include the baby's length and head circumference predict birthweight better, indicating that these are good predictors of birthweight.
