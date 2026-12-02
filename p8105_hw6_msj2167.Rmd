@@ -214,4 +214,5 @@ cv_df |>
   geom_violin() +
   labs(title = "Cross-validated RMSE by model")
 ```
+
 The interaction model (head circumference, length, sex, and all interactions) has the lowest cross-validated prediction error, with an RMSE of about 290. This is followed by the main effects model, with an RMSE of about 330, and the smoking model, with an RMSE of about 430. The models that include the baby's length and head circumference predict birth weight better, indicating that these are good predictors of birth weight.
