@@ -1,0 +1,125 @@
+---
+title: "p8105_hw6_msj2167"
+output: github_document
+date: "2026-12-01"
+---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+
+knitr::opts_chunk$set(
+  fig.width = 6,
+  fig.asp = .6,
+  out.width = "90%"
+)
+
+theme_set(theme_minimal() + theme(legend.position = "bottom"))
+
+options(
+  ggplot2.continuous.colour = "viridis",
+  ggplot2.continuous.fill = "viridis"
+)
+
+scale_colour_discrete = scale_colour_viridis_d
+scale_fill_discrete = scale_fill_viridis_d
+```
+
+# Problem 2
+
+```{r, message = F}
+library(p8105.datasets)
+data("weather_df")
+```
+
+Filtering to Central Park 
+
+```{r}
+set.seed(1)
+
+central_park_df =
+  weather_df |>
+  filter(name == "CentralPark_NY") |>
+  select(tmax, tmin, prcp)
+```
+
+Bootstrapping 
+
+```{r}
+boot_sample = function(df) {
+  sample_frac(df, replace = TRUE)
+}
+
+boot_results =
+  tibble(strap_number = 1:5000) |>
+  mutate(
+    strap_sample = map(strap_number, \(i) boot_sample(df = central_park_df)),
+    models = map(strap_sample, \(df) lm(tmax ~ tmin + prcp, data = df)),
+    results = map(models, broom::tidy),
+    glance = map(models, broom::glance)
+  ) |>
+  select(-strap_sample, -models)
+```
+
+Getting the estimates 
+
+```{r}
+r2_df =
+  boot_results |>
+  select(strap_number, glance) |>
+  unnest(glance) |>
+  select(strap_number, r_squared = r.squared)
+
+beta_df =
+  boot_results |>
+  select(strap_number, results) |>
+  unnest(results) |>
+  select(strap_number, term, estimate) |>
+  pivot_wider(names_from = term, values_from = estimate) |>
+   mutate(beta_ratio = tmin / prcp)
+```
+
+Plotting the distributions of the estimate
+
+```{r}
+r2_df |>
+  ggplot(aes(x = r_squared)) +
+  geom_density() +
+  labs(
+     title = "Bootstrap distribution of R-squared (5000 samples)",
+    x = "Bootstrap estimates of R-squared"
+  )
+
+beta_df |>
+  filter(between(beta_ratio, quantile(beta_ratio, 0.01), quantile(beta_ratio, 0.99))) |>
+  ggplot(aes(x = beta_ratio)) +
+  geom_density() +
+  labs(
+    title = "Bootstrap distribution of beta1 / beta2 (5000 samples)",
+    x = "Bootstrap estimates of beta1 / beta2"
+  )
+```
+
+Identifying the 2.5% and 97.5% quantiles 
+
+```{r}
+r2_df |>
+  summarize(
+    ci_lower = quantile(r_squared, 0.025),
+    ci_upper = quantile(r_squared, 0.975)
+  ) |>
+  knitr::kable(digits = 3)
+
+beta_df |>
+  summarize(
+    ci_lower = quantile(beta_ratio, 0.025),
+    ci_upper = quantile(beta_ratio, 0.975)
+  ) |>
+  knitr::kable(digits = 1)
+```
+
+The distribution of the 5000 bootstrap R-squared estimates has a peak around 0.914. Most estimates fall between 0.89 and 0.93. The distribution is roughly bell-shaped and slightly left-skewed. The 95% CI is (0.894, 0.928).
+
+The distribution of the 5000 bootstrap B1/B2 estimates has a very sharp peak around −500. It has long left and right tails, and most estimates are negative. B2 is very close to zero, so small changes in B2 lead to large changes in the ratio. The plot shows the middle 98% of estimates. The 95% CI is (−5616.4, 4586.9).
+
+
+
