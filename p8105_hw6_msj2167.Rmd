@@ -180,6 +180,7 @@ birthweight_df |>
     y = "Residuals"
   )
 ```
+
 The residuals are centered around 0 with no clear pattern across the fitted values. A few points with low fitted values have large residuals. 
 
 Cross Validation 
